@@ -54,7 +54,8 @@ async function ownerFolderId(machine: Machine): Promise<string> {
 async function ownerBw(machine: Machine, command: string): Promise<string> {
   const { stdout } = await machine.root(`export NODE_EXTRA_CA_CERTS=${CA_PATH}
 export HOME=/root/folder-setup
-export BW_SESSION=$(cat /root/folder-setup/.bench-session 2>/dev/null)
+export BW_SESSION=$(cat /root/folder-setup/.bench-session)
+test -n "$BW_SESSION" || { echo "ownerBw: empty session key" >&2; exit 1; }
 bw sync >/dev/null 2>&1
 ${command}`);
   return stdout;

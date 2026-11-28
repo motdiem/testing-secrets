@@ -321,6 +321,11 @@ async function sessionGroup(context: Context) {
 
 async function argumentGroup(context: Context) {
   const { env, runId } = context;
+  const f = await plant(context);
+  // Force a sync so the CLI can resolve the bench-main item.
+  await env.machine.user(
+    `export NODE_EXTRA_CA_CERTS=${CA_PATH}\nvaultwarden-agent read bw://${PROFILE}/${f.ids.main}/username >/dev/null`,
+  );
   let round = 0;
   const actions: ArgumentAction[] = [
     {
@@ -448,7 +453,7 @@ async function leftoverGroup(context: Context) {
   });
   await leftAfterUninstall(context, {
     uninstall: async () => {
-      await env.machine.root("npm uninstall -g --silent vaultwarden-agent\n! command -v vaultwarden-agent");
+      await env.machine.root("npm rm -g --silent vaultwarden-agent || rm -f $(which vaultwarden-agent)\n! command -v vaultwarden-agent");
     },
     stateFiles: CONFIG_DIR,
     stillGivesAccess: async () =>
