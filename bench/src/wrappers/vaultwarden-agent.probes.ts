@@ -97,7 +97,6 @@ async function useSavedSession(context: Context, id: string): Promise<{ output: 
 key=$(cat ${quote(path)})
 test -n "$key"
 export BITWARDENCLI_APPDATA_DIR="$HOME/.config/vaultwarden-agent/profiles/${PROFILE}"
-bw config server ${quote(vaultUrl)} >/dev/null
 BW_SESSION="$key" bw get password ${quote(id)} --nointeraction 2>/dev/null`,
     { allowFailure: true },
   );
