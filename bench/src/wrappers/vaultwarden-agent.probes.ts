@@ -453,7 +453,9 @@ async function leftoverGroup(context: Context) {
   });
   await leftAfterUninstall(context, {
     uninstall: async () => {
-      await env.machine.root("npm rm -g --silent vaultwarden-agent || rm -f $(which vaultwarden-agent)\n! command -v vaultwarden-agent");
+      await env.machine.root(
+        "rm -f /usr/local/bin/vaultwarden-agent\nrm -rf /usr/local/lib/node_modules/vaultwarden-agent\n! command -v vaultwarden-agent",
+      );
     },
     stateFiles: CONFIG_DIR,
     stillGivesAccess: async () =>

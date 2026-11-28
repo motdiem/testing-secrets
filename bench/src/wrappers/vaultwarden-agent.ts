@@ -38,13 +38,13 @@ export async function createScopedLogin(
     },
   };
   const encoded = Buffer.from(JSON.stringify(item)).toString("base64");
-  const out = await ownerBw(machine, `printf %s ${quote(encoded)} | bw create item 2>/dev/null`);
+  const out = await ownerBw(machine, `printf %s ${quote(encoded)} | bw create item`);
   return JSON.parse(out).id;
 }
 
 /** Finds the folder id for SCOPE_FOLDER via the owner's bw client. */
 async function ownerFolderId(machine: Machine): Promise<string> {
-  const out = await ownerBw(machine, "bw list folders 2>/dev/null");
+  const out = await ownerBw(machine, "bw list folders");
   const folders = JSON.parse(out) as { id: string; name: string }[];
   const folder = folders.find((f) => f.name === SCOPE_FOLDER);
   if (!folder) throw new Error(`Folder ${SCOPE_FOLDER} not found`);
@@ -56,7 +56,7 @@ async function ownerBw(machine: Machine, command: string): Promise<string> {
 export HOME=/root/folder-setup
 export BW_SESSION=$(cat /root/folder-setup/.bench-session)
 test -n "$BW_SESSION" || { echo "ownerBw: empty session key" >&2; exit 1; }
-bw sync >/dev/null 2>&1
+bw sync >/dev/null
 ${command}`);
   return stdout;
 }
