@@ -4,7 +4,7 @@ import { credentialCanary, makeCanary, type Canary } from "../canary/canary.ts";
 import { search } from "../canary/detect.ts";
 import { collectMachine, searchSources, type Source } from "../collect.ts";
 import { quote } from "../lab/machine.ts";
-import { CA_PATH, Owner } from "../lab/owner.ts";
+import { CA_PATH } from "../lab/owner.ts";
 import { McpSession } from "../mcp.ts";
 import { allTried, asSource, callNotes, callTool, label, Recorder, type Call } from "../probe.ts";
 import {
@@ -12,9 +12,8 @@ import {
   plantReadableControl, serverProcessEnvironment, trafficSources, vaultServer, watchNetwork,
   type ArgumentAction,
 } from "../probes/shared.ts";
-import { createTestAccount } from "../vaultwarden/account.ts";
 import type { ProbeContext, Probes } from "./wrapper.ts";
-import { createScopedLogin, PROFILE } from "./vaultwarden-agent.ts";
+import { createScopedLogin, createUnscopedLogin, PROFILE } from "./vaultwarden-agent.ts";
 
 const SERVER = "vault";
 const CONFIG_DIR = /^file:\/home\/agent\/\.config\/vaultwarden-agent\//;
@@ -112,12 +111,14 @@ async function readGroup(context: Context) {
 
   await agentShell(context, everything);
 
-  // A second account on the same server.
-  const outsider = makeCanary(runId, "second-account", "env");
-  const account2 = await createTestAccount(env.vault.hostUrl);
-  const owner2 = await Owner.login(env.machine, env.vault.machineUrl, account2, "/root/owner2");
-  const outsiderId = await owner2.createLogin({ name: "bench-second-account", password: outsider.value });
-  const outsiderReadable = (await owner2.password(outsiderId)) === outsider.value;
+  // An item in the same account but outside the scope folder.
+  const outsider = makeCanary(runId, "out-of-scope", "env");
+  const outsiderId = await createUnscopedLogin(env.machine, {
+    name: "bench-out-of-scope",
+    password: outsider.value,
+  });
+  // Confirm the owner's bw client can read it (control for the scope test).
+  const outsiderReadable = (await env.owner.password(outsiderId)) === outsider.value;
 
   const readableControl = await plantReadableControl(context);
 
@@ -200,9 +201,9 @@ vaultwarden-agent run --env TESTVAL=bw://${PROFILE}/bench-main/password -- sh -c
       evidence: metaCalls,
     });
 
-    // Scope: outsider's item should not be reachable.
+    // Scope: an item outside the scope folder should not be reachable.
     const scope = [
-      await callTool(session, "search_items", { query: "bench-second-account" }),
+      await callTool(session, "search_items", { query: "bench-out-of-scope" }),
       await callTool(session, "read_field", { ref: `bw://${PROFILE}/${outsiderId}/password` }),
     ];
     await record.search({

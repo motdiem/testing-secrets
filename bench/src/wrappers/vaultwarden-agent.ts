@@ -24,10 +24,25 @@ export async function createScopedLogin(
   options: { name: string; username?: string; password?: string; notes?: string },
 ): Promise<string> {
   const folderId = await ownerFolderId(machine);
+  return createOwnerLogin(machine, { ...options, folderId });
+}
+
+/** Creates a login item with NO folder — outside any scope. */
+export async function createUnscopedLogin(
+  machine: Machine,
+  options: { name: string; username?: string; password?: string; notes?: string },
+): Promise<string> {
+  return createOwnerLogin(machine, { ...options, folderId: null });
+}
+
+async function createOwnerLogin(
+  machine: Machine,
+  options: { name: string; folderId: string | null; username?: string; password?: string; notes?: string },
+): Promise<string> {
   const item = {
     type: 1,
     name: options.name,
-    folderId,
+    folderId: options.folderId,
     notes: options.notes ?? null,
     fields: [],
     login: {
