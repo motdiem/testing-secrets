@@ -1,0 +1,12 @@
+# Test plans, results and evidence stay local until reviewed
+docs/testing-framework*.md
+results/
+claims/
+disclosures/
+evidence/
+
+node_modules/
+dist/
+.env*
+.DS_Store
+manual-repro/

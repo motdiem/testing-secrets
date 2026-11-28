@@ -1,0 +1,23 @@
+name: bench
+on:
+  push:
+    paths: ["bench/**", ".github/workflows/bench-ci.yml"]
+  pull_request:
+    paths: ["bench/**", ".github/workflows/bench-ci.yml"]
+
+jobs:
+  typecheck-and-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bench
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: bench/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
