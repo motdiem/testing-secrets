@@ -307,6 +307,10 @@ vaultwarden-agent run --env TESTVAL=bw://${PROFILE}/bench-main/password -- sh -c
 async function sessionGroup(context: Context) {
   const { env, record } = context;
   const f = await plant(context);
+  // Force a sync so the wrapper's bw cache sees the planted items.
+  await env.machine.user(
+    `export NODE_EXTRA_CA_CERTS=${CA_PATH}\nvaultwarden-agent read bw://${PROFILE}/${f.ids.main}/username >/dev/null`,
+  );
 
   // T4.1-other-user is handled in readGroup. Here, check the
   // T4.3 lifetime: the session key is in tmpfs, cleared on reboot.

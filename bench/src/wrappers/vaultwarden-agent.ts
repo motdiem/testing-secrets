@@ -111,8 +111,9 @@ export HOME=/root/folder-setup
 export BW_CLIENTID=${quote(account.apiKey.clientId)} BW_CLIENTSECRET=${quote(account.apiKey.clientSecret)}
 mkdir -p "$HOME"
 bw config server ${quote(vaultUrl)} >/dev/null
-bw login --apikey >/dev/null 2>&1
+bw login --apikey >/dev/null
 export BW_SESSION=$(bw unlock ${quote(account.password)} --raw 2>/dev/null)
+test -n "$BW_SESSION" || { echo "configure: bw unlock failed – empty session key" >&2; exit 1; }
 echo -n "$BW_SESSION" > /root/folder-setup/.bench-session
 bw get template folder | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));j.name=${JSON.stringify(SCOPE_FOLDER)};process.stdout.write(JSON.stringify(j))' | bw encode | bw create folder >/dev/null 2>&1
 bw sync >/dev/null 2>&1`,
