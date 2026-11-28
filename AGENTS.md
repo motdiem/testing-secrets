@@ -1,3 +1,7 @@
+## Secrets-wrapper Bench
+
+`bench/` tests secrets-wrapper tools against defined attackers in disposable, isolated VMs. Read `bench/README.md` before touching it, or adding a new wrapper to it.
+
 ## Agent skills
 
 ### Issue tracker

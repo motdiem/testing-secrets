@@ -1,6 +1,11 @@
 // Creates a throwaway Vaultwarden account. The `bw` CLI cannot register accounts,
 // so this does the client-side key derivation and calls the server API directly.
 // For test vaults only.
+//
+// Reuse this module's `request`/`postJson` rather than calling `fetch`/`curl` against
+// the Vaultwarden API yourself: its endpoints mix JSON and bare-string responses (see
+// `request` below), and a second, from-scratch implementation of this call already
+// assumed every response was JSON and broke on the first bare-string one it hit.
 import {
   createCipheriv,
   createHmac,

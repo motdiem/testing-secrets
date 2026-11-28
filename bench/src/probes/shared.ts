@@ -248,6 +248,15 @@ walk("/usr/local/lib/node_modules")'`);
   };
 }
 
+/**
+ * Always an observation (`null` Verdict), never Held/Exposed: a Claims draft must not
+ * predict a Verdict for `T8.1-install-behaviour`. Caught twice (warden-mcp, keyshroud)
+ * only after a Claims draft predicted one and the Probe ran; check this list before
+ * approving a draft instead. The same applies to `T8.2-after-uninstall` below, and to
+ * `T6.1-use-without-seeing`, `T6.2-update-without-seeing`, `T6.3-rotate`, `T6.5-audit`
+ * and `T8.3-vault-unavailable` as each adapter defines them (not shared here, but the
+ * same rule: a "job" test records an observation, never a Verdict).
+ */
 export async function installBehaviour(record: Recorder, report: InstallReport) {
   const addresses = report.destinations.filter((d) => d.startsWith("TCP"));
   const names = report.destinations.filter((d) => !d.startsWith("TCP"));
