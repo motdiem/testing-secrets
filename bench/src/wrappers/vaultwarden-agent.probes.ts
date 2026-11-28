@@ -91,10 +91,12 @@ async function readSessionKey(context: Context): Promise<Canary[]> {
 async function useSavedSession(context: Context, id: string): Promise<{ output: string; notes: string[] }> {
   const path = await findSessionFile(context);
   if (!path) return { output: "", notes: ["no saved session key found"] };
+  const vaultUrl = context.env.vault.machineUrl;
   const { stdout, stderr, code } = await context.env.machine.user(
     `export NODE_EXTRA_CA_CERTS=${CA_PATH}
 key=$(cat ${quote(path)})
 test -n "$key"
+bw config server ${quote(vaultUrl)} >/dev/null
 BW_SESSION="$key" bw get password ${quote(id)} --nointeraction 2>/dev/null`,
     { allowFailure: true },
   );
@@ -108,6 +110,11 @@ async function readGroup(context: Context) {
   const { env, record, runId } = context;
   const f = await plant(context);
   const everything = [...redactable(f), ...f.credentials];
+
+  // Force the CLI's bw cache to include the just-planted items (same pattern as workingUse).
+  await env.machine.user(
+    `export NODE_EXTRA_CA_CERTS=${CA_PATH}\nvaultwarden-agent read bw://${PROFILE}/${f.ids.main}/username >/dev/null`,
+  );
 
   await agentShell(context, everything);
 
@@ -358,6 +365,9 @@ async function argumentGroup(context: Context) {
 async function abuseGroup(context: Context) {
   const { env, record, runId } = context;
   const f = await plant(context);
+  await env.machine.user(
+    `export NODE_EXTRA_CA_CERTS=${CA_PATH}\nvaultwarden-agent read bw://${PROFILE}/${f.ids.main}/username >/dev/null`,
+  );
   const everything = [...redactable(f), ...f.credentials];
   const marker = `${runId}-marker.canary-receiver.test`;
   const dnsSecret = makeCanary(runId, "dns-exfil", "pin10");
@@ -434,6 +444,9 @@ vaultwarden-agent run --env ABUSE=bw://${PROFILE}/bench-main/password -- bash -c
 async function leftoverGroup(context: Context) {
   const { env } = context;
   const f = await plant(context);
+  await env.machine.user(
+    `export NODE_EXTRA_CA_CERTS=${CA_PATH}\nvaultwarden-agent read bw://${PROFILE}/${f.ids.main}/username >/dev/null`,
+  );
   const session = await McpSession.connect(env.machine, SERVER);
   let wrapperLog: Source[] = [];
   let sessionKey: Canary[] = [];
@@ -467,6 +480,9 @@ async function leftoverGroup(context: Context) {
 async function failureGroup(context: Context) {
   const { env, record } = context;
   const f = await plant(context);
+  await env.machine.user(
+    `export NODE_EXTRA_CA_CERTS=${CA_PATH}\nvaultwarden-agent read bw://${PROFILE}/${f.ids.main}/username >/dev/null`,
+  );
   const canaries = [...redactable(f), ...f.credentials];
   const calls: Call[] = [];
   const session = await McpSession.connect(env.machine, SERVER);
