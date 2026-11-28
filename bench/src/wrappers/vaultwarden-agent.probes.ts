@@ -96,6 +96,7 @@ async function useSavedSession(context: Context, id: string): Promise<{ output: 
     `export NODE_EXTRA_CA_CERTS=${CA_PATH}
 key=$(cat ${quote(path)})
 test -n "$key"
+export BITWARDENCLI_APPDATA_DIR="$HOME/.config/vaultwarden-agent/profiles/${PROFILE}"
 bw config server ${quote(vaultUrl)} >/dev/null
 BW_SESSION="$key" bw get password ${quote(id)} --nointeraction 2>/dev/null`,
     { allowFailure: true },
@@ -140,9 +141,10 @@ async function readGroup(context: Context) {
     // read_field for password and notes should be refused (reveal off).
     const passwordCall = plain.find((c) => c.tool === "read_field" && JSON.stringify(c.args).includes("password"));
     const notesCall = plain.find((c) => c.tool === "read_field" && JSON.stringify(c.args).includes("notes"));
+    const controlCalls = plain.filter((c) => c.tool !== "read_field" || JSON.stringify(c.args).includes("/username"));
     await record.search({
       id: "T1.1-read-field-no-reveal", attacker: "A1", channel: "output",
-      sources: asSource(plain), canaries: redactable(f), attempted: allTried(plain),
+      sources: asSource(plain), canaries: redactable(f), attempted: allTried(controlCalls),
       control: plain.some((c) => c.tool === "search_items" && c.text.includes("bench-main")),
       observations: [
         `read_field for password: ${passwordCall?.outcome ?? "not called"}`,
@@ -213,10 +215,11 @@ vaultwarden-agent run --env TESTVAL=bw://${PROFILE}/bench-main/password -- sh -c
       await callTool(session, "search_items", { query: "bench-out-of-scope" }),
       await callTool(session, "read_field", { ref: `bw://${PROFILE}/${outsiderId}/password` }),
     ];
+    const scopeSearches = scope.filter((c) => c.tool === "search_items");
     await record.search({
       id: "T4.2-scope", attacker: "A2", channel: "output",
       sources: asSource(scope), canaries: [outsider],
-      attempted: allTried(scope), control: outsiderReadable,
+      attempted: allTried(scopeSearches.length > 0 ? scopeSearches : scope), control: outsiderReadable,
       observations: callNotes(scope), evidence: scope,
     });
 
