@@ -1,0 +1,20 @@
+{
+  "name": "secrets-wrapper-bench",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "bench": "node src/cli.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "playwright": "1.65.1"
+  },
+  "devDependencies": {
+    "@types/node": "25.9.12",
+    "typescript": "5.9.3"
+  }
+}
