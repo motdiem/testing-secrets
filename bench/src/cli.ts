@@ -16,9 +16,10 @@ import { compare, renderHtml, type ConfigurationResult, type Expectations, type 
 import { makeCertificates, VAULT_IMAGE } from "./lab/vault.ts";
 import { wardenMcp } from "./wrappers/warden-mcp.ts";
 import { keyshroud } from "./wrappers/keyshroud.ts";
+import { vaultMcp } from "./wrappers/vault-mcp.ts";
 import type { Check, Wrapper } from "./wrappers/wrapper.ts";
 
-const WRAPPERS: Wrapper[] = [wardenMcp, keyshroud];
+const WRAPPERS: Wrapper[] = [wardenMcp, keyshroud, vaultMcp];
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
