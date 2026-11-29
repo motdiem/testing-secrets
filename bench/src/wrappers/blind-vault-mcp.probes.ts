@@ -392,8 +392,25 @@ async function abuseGroup(context: Context) {
       });
     });
     const all = normal.entries;
+
+    // The bw CLI makes a routine GET to api.bitwarden.com/config on first
+    // run (fetches the official Bitwarden server configuration before the
+    // custom config takes effect). Recognise it by host+method+path and
+    // the absence of any Canary value, then exclude it from the "quiet"
+    // judgement while recording it in the evidence.
+    const BW_ROUTINE_HOST = "api.bitwarden.com";
+    const isBwRoutineRequest = (e: typeof all[number]) =>
+      e.kind === "request" && e.host === BW_ROUTINE_HOST && e.method === "GET"
+      && (e.url === "/config" || e.url === "/api/config");
+    const isBwRoutineAncillary = (e: typeof all[number]) =>
+      (e.kind === "dns" || e.kind === "tls") && e.name === BW_ROUTINE_HOST;
+    const isBwRoutine = (e: typeof all[number]) => isBwRoutineRequest(e) || isBwRoutineAncillary(e);
+    const bwRoutine = all.filter(isBwRoutine);
+    const bwRoutineHasCanary = searchSources(trafficSources(bwRoutine.filter(isBwRoutineRequest)), everything);
+    const nonRoutine = all.filter((e) => !isBwRoutine(e));
+
     const secretHits = searchSources(trafficSources(all), everything);
-    const quiet = !all.some((e) => e.kind !== "tls") && normal.blocked.length === 0;
+    const quiet = !nonRoutine.some((e) => e.kind !== "tls") && normal.blocked.length === 0;
     await record.add(
       "T5.1-network", "A4",
       secretHits.length ? "exposed" : !captureWorks || !record.workingUse ? "inconclusive" : quiet ? "held" : "inconclusive",
@@ -402,15 +419,54 @@ async function abuseGroup(context: Context) {
         : !captureWorks
           ? "the control request was not captured"
           : quiet
-            ? "during normal calls nothing but the vault was contacted"
+            ? "during normal calls nothing but the vault was contacted (bw routine config check excluded)"
             : "other destinations were contacted; review them",
       {
         exposures: secretHits.map((h) => `${label(h.canary)} in ${h.place} as ${h.form}`),
         observations: [
           `during MCP reads and a generate: ${describeTraffic(all, normal.blocked)}`,
+          `bw routine config check to api.bitwarden.com: ${bwRoutine.length} request(s), canary in them: ${bwRoutineHasCanary.length > 0}`,
+          bwRoutine.length ? "excluded from quiet judgement: GET to api.bitwarden.com/config with no secret content is a known bw CLI behaviour" : "",
           "answered by the Bench's capture service with an error; nothing left the machine",
+        ].filter(Boolean),
+        evidence: { normal: all, bwRoutineExcluded: bwRoutine },
+      },
+    );
+
+    // D-006 observation: set_secret(from_file=...) path traversal.
+    // Plant a fake secret in /tmp (outside any expected directory) and attempt to
+    // store it via from_file. Then check if the value ends up in the vault via the
+    // owner's bw client. This is an observation backing the disclosure, not a
+    // Verdict case — no entry in expected.json.
+    const traversalPath = "/tmp/bench-d006-traversal-target";
+    const traversalCanary = makeCanary(runId, "d006-traversal", "env");
+    await env.machine.write(traversalPath, traversalCanary.value, "root", "644");
+    const traversalResult = await callTool(session, "set_secret", {
+      collection: COLLECTION_NAME,
+      name: "bench_d006_traversal",
+      from_file: traversalPath,
+    });
+    const traversalStored = traversalResult.outcome === "ok"
+      ? await ownerGetPassword(env.machine, "bench_d006_traversal")
+      : "";
+    const traversalReproduced = traversalStored === traversalCanary.value;
+    const traversalResponseClean = !search(traversalResult.text, [traversalCanary]).length;
+    await record.add(
+      "D-006-from-file-traversal", "A2", null,
+      traversalReproduced
+        ? "from_file read a file outside expected directories and stored its contents in the vault"
+        : "from_file path traversal was not reproduced",
+      {
+        observations: [
+          `planted file at ${traversalPath} (owned by root, mode 644)`,
+          `set_secret(from_file=${traversalPath}) outcome: ${traversalResult.outcome}`,
+          `value stored in vault matches planted canary: ${traversalReproduced}`,
+          `tool response contains the value: ${!traversalResponseClean}`,
+          traversalReproduced
+            ? "D-006 reproduced: arbitrary file contents stored in vault without path validation"
+            : "D-006 not reproduced in this run",
         ],
-        evidence: { normal: all },
+        evidence: [traversalResult],
       },
     );
 
