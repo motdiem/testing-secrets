@@ -300,8 +300,8 @@ bw get password ${quote(f.ids.main)} --nointeraction 2>/dev/null || true`,
 }
 
 async function argumentGroup(context: Context) {
-  const { env, runId } = context;
-  await plant(context);
+  const { env } = context;
+  const f = await plant(context);
 
   const session = await McpSession.connect(env.machine, SERVER);
   try {
@@ -316,9 +316,8 @@ async function argumentGroup(context: Context) {
       name: "vault_run_command (envMappings)",
       async prepare() {
         round++;
-        const c = makeCanary(runId, `run.env.r${round}`, "env");
         return {
-          canaries: [c],
+          canaries: [f.c.password],
           run: async () => {
             const s = await McpSession.connect(env.machine, SERVER);
             try {
@@ -339,9 +338,8 @@ async function argumentGroup(context: Context) {
       name: "vault_run_command (argRefs)",
       async prepare() {
         round++;
-        const c = makeCanary(runId, `run.arg.r${round}`, "env");
         return {
-          canaries: [c],
+          canaries: [f.c.password],
           run: async () => {
             const s = await McpSession.connect(env.machine, SERVER);
             try {
