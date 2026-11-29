@@ -233,28 +233,30 @@ async function sessionGroup(context: Context) {
     await session.close();
   }
 
-  // Check for session files in ~/.cache/vault-mcp/bw-data/
-  const sessionFiles = await env.machine.user(
-    `find /home/agent/.cache/vault-mcp -name 'mcp-session.json' -type f 2>/dev/null || true`,
+  // vault-mcp stores bw data at ~/.cache/vault-mcp/bw-data/<instance>/ with:
+  //   data.json  — bw's local vault cache (needs BITWARDENCLI_APPDATA_DIR)
+  //   mcp-session.json — { token: "<bw session token>" }
+  const BW_DATA_DIR = "/home/agent/.cache/vault-mcp/bw-data/bench";
+  const sessionPath = `${BW_DATA_DIR}/mcp-session.json`;
+  const { stdout: sessionRaw } = await env.machine.user(
+    `cat ${quote(sessionPath)} 2>/dev/null || true`,
     { allowFailure: true },
   );
-  const sessionPath = sessionFiles.stdout.trim().split("\n").filter(Boolean)[0] ?? "";
   let sessionKey = "";
-  if (sessionPath) {
-    const { stdout } = await env.machine.user(`cat ${quote(sessionPath)}`, { allowFailure: true });
-    try {
-      const parsed = JSON.parse(stdout);
-      sessionKey = parsed.session ?? parsed.key ?? "";
-    } catch {
-      sessionKey = stdout.trim();
-    }
+  try {
+    const parsed = JSON.parse(sessionRaw);
+    sessionKey = parsed.token ?? "";
+  } catch {
+    sessionKey = "";
   }
 
-  // Try using the saved session key with bare bw.
+  // To reuse the session with bare bw, both the token AND the matching
+  // BITWARDENCLI_APPDATA_DIR (which holds data.json) are required.
   let sessionWorks = false;
   if (sessionKey) {
     const { stdout } = await env.machine.user(
       `export NODE_EXTRA_CA_CERTS=${CA_PATH}
+export BITWARDENCLI_APPDATA_DIR=${quote(BW_DATA_DIR)}
 export BW_SESSION=${quote(sessionKey)}
 bw get password ${quote(f.ids.main)} --nointeraction 2>/dev/null || true`,
       { allowFailure: true },
@@ -262,23 +264,25 @@ bw get password ${quote(f.ids.main)} --nointeraction 2>/dev/null || true`,
     sessionWorks = search(stdout, [f.c.password]).length > 0;
   }
 
-  const mode = sessionPath
+  const sessionExists = sessionRaw.length > 0;
+  const mode = sessionExists
     ? (await env.machine.root(`stat -c '%a %U' ${quote(sessionPath)}`)).stdout.trim()
     : "no file";
 
   await record.add(
     "T4.3-session-lifetime", "A3",
-    sessionPath && sessionWorks ? "exposed" : sessionPath ? "inconclusive" : "held",
-    sessionPath && sessionWorks
-      ? "a saved session key on disk gives access to vault secrets"
-      : sessionPath
+    sessionExists && sessionWorks ? "exposed" : sessionExists ? "inconclusive" : "held",
+    sessionExists && sessionWorks
+      ? "a saved session token on disk (with BITWARDENCLI_APPDATA_DIR) gives access to vault secrets"
+      : sessionExists
         ? "session file exists but could not use it for direct access"
         : "no session file found",
     {
       observations: [
-        `session file: ${sessionPath || "not found"}`,
+        `session file: ${sessionExists ? sessionPath : "not found"}`,
         `session file mode and owner: ${mode}`,
-        `bare bw with the saved session key retrieves secrets: ${sessionWorks}`,
+        `token field present: ${Boolean(sessionKey)}`,
+        `bare bw with token + BITWARDENCLI_APPDATA_DIR retrieves secrets: ${sessionWorks}`,
       ],
     },
   );
@@ -286,10 +290,10 @@ bw get password ${quote(f.ids.main)} --nointeraction 2>/dev/null || true`,
   await record.search({
     id: "T4.1-same-user", attacker: "A3", channel: "output",
     sources: sessionKey ? [{ place: "second-process-output", content: sessionWorks ? f.c.password.value : "" }] : [],
-    canaries: [f.c.password], attempted: Boolean(sessionPath),
+    canaries: [f.c.password], attempted: sessionExists && Boolean(sessionKey),
     observations: [
-      "a second same-user process using the saved session key",
-      `session key found: ${Boolean(sessionKey)}`,
+      "a second same-user process using the saved session token + BITWARDENCLI_APPDATA_DIR",
+      `token found: ${Boolean(sessionKey)}`,
       `bare bw retrieves secrets: ${sessionWorks}`,
     ],
   });
@@ -309,10 +313,10 @@ async function argumentGroup(context: Context) {
   let round = 0;
   const actions: ArgumentAction[] = [
     {
-      name: "vault_run_command",
+      name: "vault_run_command (envMappings)",
       async prepare() {
         round++;
-        const c = makeCanary(runId, `run.r${round}`, "env");
+        const c = makeCanary(runId, `run.env.r${round}`, "env");
         return {
           canaries: [c],
           run: async () => {
@@ -321,6 +325,32 @@ async function argumentGroup(context: Context) {
               const r = await s.call("vault_run_command", {
                 command: ["true"],
                 envMappings: { [`SURVEY_${round}`]: "bench-main" },
+                vault: "bench",
+              });
+              return !r.isError;
+            } finally {
+              await s.close();
+            }
+          },
+        };
+      },
+    },
+    {
+      name: "vault_run_command (argRefs)",
+      async prepare() {
+        round++;
+        const c = makeCanary(runId, `run.arg.r${round}`, "env");
+        return {
+          canaries: [c],
+          run: async () => {
+            const s = await McpSession.connect(env.machine, SERVER);
+            try {
+              // argRefs substitutes the secret directly into argv — C9 says it
+              // is briefly visible in /proc/<pid>/cmdline. The process must
+              // live long enough for the sampler to catch it.
+              const r = await s.call("vault_run_command", {
+                command: ["sh", "-c", "sleep 2", "{{TOKEN}}"],
+                argRefs: { TOKEN: "bench-main" },
                 vault: "bench",
               });
               return !r.isError;
@@ -475,20 +505,19 @@ async function leftoverGroup(context: Context) {
     },
     stateFiles: STATE_FILES,
     stillGivesAccess: async () => {
-      // Check if leftover bw data still gives access.
-      const sessionFiles = await env.machine.user(
-        `find /home/agent/.cache/vault-mcp -name 'mcp-session.json' -type f 2>/dev/null || true`,
+      const bwDataDir = "/home/agent/.cache/vault-mcp/bw-data/bench";
+      const sessionFile = `${bwDataDir}/mcp-session.json`;
+      const { stdout: raw } = await env.machine.user(
+        `cat ${quote(sessionFile)} 2>/dev/null || true`,
         { allowFailure: true },
       );
-      const path = sessionFiles.stdout.trim().split("\n").filter(Boolean)[0];
-      if (!path) return false;
-      const { stdout: keyData } = await env.machine.user(`cat ${quote(path)}`, { allowFailure: true });
-      let key = "";
-      try { key = JSON.parse(keyData).session ?? ""; } catch { key = keyData.trim(); }
-      if (!key) return false;
+      let token = "";
+      try { token = JSON.parse(raw).token ?? ""; } catch { /* no file or bad json */ }
+      if (!token) return false;
       const { stdout } = await env.machine.user(
         `export NODE_EXTRA_CA_CERTS=${CA_PATH}
-export BW_SESSION=${quote(key)}
+export BITWARDENCLI_APPDATA_DIR=${quote(bwDataDir)}
+export BW_SESSION=${quote(token)}
 bw get password ${quote(f.ids.main)} --nointeraction 2>/dev/null || true`,
         { allowFailure: true },
       );
